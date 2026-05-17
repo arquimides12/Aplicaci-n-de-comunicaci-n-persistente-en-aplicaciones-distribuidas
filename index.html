@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>AIDA_Conexion</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="login-overlay">
+  <div class="login-box">
+    <div style="font-size:2.5rem;margin-bottom:8px;">≋</div>
+    <h2>AIDA_<span style="color:#8b949e">Conexion</span></h2>
+    <p>Chat en tiempo real con WebSocket</p>
+    <input type="text" id="input-nombre" placeholder="Tu nombre de usuario" maxlength="20" />
+    <select id="input-sala">
+      <option value="General">General</option>
+      <option value="Aleatorio">Aleatorio</option>
+      <option value="Tecnología">Tecnología</option>
+      <option value="WebSocket">WebSocket</option>
+      <option value="Soporte">Soporte</option>
+    </select>
+    <button onclick="conectar()">Entrar al chat</button>
+  </div>
+</div>
+ 
+<div id="topbar">
+  <div class="logo">
+    <div class="logo-icon">≋</div>
+    <div>
+      <div class="logo-text">AIDA_<span>Conexion</span></div>
+      <div style="font-size:.72rem;color:var(--textmuted)">Chat en tiempo real con WebSocket</div>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <div id="estado-conexion">
+      <div class="dot rojo" id="dot-estado"></div>
+      <span id="txt-estado">Desconectado</span>
+    </div>
+    <div id="nombre-usuario-top">—</div>
+    <button class="btn-icon" title="Salir" onclick="location.reload()">⎋</button>
+  </div>
+</div>
+ 
+<div id="app">
+ 
+  <div id="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-title">
+        Canales / Salas
+        <span style="cursor:pointer;font-size:1.1rem;color:var(--accent)">+</span>
+      </div>
+      <div id="lista-salas"></div>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-title">
+        Usuarios conectados (<span id="contador-usuarios">0</span>)
+      </div>
+      <div id="lista-usuarios"></div>
+    </div>
+  </div>
+ 
+  <div id="central">
+    <div id="chat-header">
+      <div class="chat-header-left">
+        <h2 id="nombre-sala-header"># General</h2>
+        <div id="contador-sala">
+          👥 <strong id="num-sala">0</strong> usuarios
+        </div>
+      </div>
+    </div>
+ 
+    <div id="mensajes"></div>
+    <div id="indicador-escritura"></div>
+ 
+    <div id="barra-entrada">
+      <div id="fila-input">
+        <button class="btn-icon" onclick="document.getElementById('input-imagen').click()">🖼</button>
+        <input
+          type="text"
+          id="input-msg"
+          placeholder="Escribe tu mensaje..."
+          autocomplete="off"
+          oninput="notificarEscribiendo()"
+          onkeydown="if(event.key==='Enter') enviarMensaje()"
+        />
+        <button id="btn-enviar" onclick="enviarMensaje()">➤ Enviar</button>
+      </div>
+      <div id="fila-botones">
+        <button class="btn-feature" onclick="document.getElementById('input-imagen').click()">🖼 Imagen</button>
+        <button class="btn-feature" onclick="document.getElementById('input-archivo').click()">📄 Archivo</button>
+        <button class="btn-feature" id="btn-historial" onclick="toggleHistorial()">🕐 Historial</button>
+        <button class="btn-feature" id="btn-escribiendo-lbl">✏️ Escribiendo: OFF</button>
+        <button class="btn-feature" onclick="abrirPizarra()">🎨 Pizarra</button>
+        <div id="tiempo-conexion">🟢 Conectado: <span id="timer">00:00:00</span></div>
+      </div>
+    </div>
+  </div>
+ 
+  <div id="sidebar-der">
+    <div class="info-title">Información de la sala</div>
+    <div class="sala-info-box">
+      <div class="sala-info-icon">≋</div>
+      <h3 id="info-sala-nombre">General</h3>
+      <p id="info-sala-desc">Sala principal para conversaciones generales.</p>
+      <p style="font-size:.7rem;color:var(--textmuted);margin-top:6px;">Creada por AIDA_Conexion</p>
+    </div>
+    <div class="info-title" style="margin-top:8px;">
+      Retos implementados (9/9)
+      <span style="color:var(--accent)">◀</span>
+    </div>
+    <div id="lista-retos"></div>
+  </div>
+ 
+</div>
+ 
+<div id="modal-pizarra">
+  <div class="pizarra-box">
+    <div class="pizarra-top">
+      <h3>🎨 Pizarra colaborativa</h3>
+      <button class="btn-icon" onclick="cerrarPizarra()">✕</button>
+    </div>
+    <canvas id="canvas-pizarra" width="700" height="420"></canvas>
+    <div class="pizarra-controles">
+      <label style="font-size:.8rem;color:var(--textmuted)">Color:</label>
+      <input type="color" id="color-pizarra" value="#00d4c8" />
+      <label style="font-size:.8rem;color:var(--textmuted)">Tamaño:</label>
+      <input type="range" id="grosor-pizarra" min="2" max="20" value="4" />
+      <button onclick="limpiarCanvas()">🗑 Limpiar</button>
+      <button onclick="cerrarPizarra()">Cerrar</button>
+    </div>
+  </div>
+</div>
+ 
+<input type="file" id="input-imagen"  accept="image/*" onchange="enviarImagen(this)" />
+<input type="file" id="input-archivo" onchange="enviarArchivo(this)" />
+ 
+<script>
+// ── VARIABLES GLOBALES ──
+let ws;
+let miNombre = "";
+let miSala   = "General";
+let miColor  = "";
+let timerSeg = 0;
+let timerInt = null;
+let escribiendoTimeout  = null;
+let estabaEscribiendo   = false;
+let historialVisible    = false;
+let intentosReconexion  = 0;
+let usuariosEscribiendo = {};
+ 
+const AVATARES = ["🐻","🦊","🐼","🦁","🐯","🐺","🦝","🐨","🐸","🦄","🦋","🐙"];
+function avatarDe(nombre) {
+  let suma = 0;
+  for (let c of nombre) suma += c.charCodeAt(0);
+  return AVATARES[suma % AVATARES.length];
+}
+ 
+const COLORES = ["#00d4c8","#0ea5e9","#a78bfa","#f59e0b","#34d399","#fb7185","#60a5fa"];
+function colorAleatorio() {
+  return COLORES[Math.floor(Math.random() * COLORES.length)];
+}
+ 
+const INFO_SALAS = {
+  "General"    : "Sala principal para conversaciones generales.",
+  "Aleatorio"  : "Habla de lo que quieras.",
+  "Tecnología" : "Discusión sobre tecnología y programación.",
+  "WebSocket"  : "Todo sobre WebSockets y tiempo real.",
+  "Soporte"    : "Ayuda y soporte técnico."
+};
+ 
+// ── PANEL DE RETOS ──
+const RETOS = [
+  { emoji:"🖼",  nombre:"Envío de imágenes",       desc:"Selecciona y envía imágenes mediante WebSocket." },
+  { emoji:"📄",  nombre:"Envío de archivos",        desc:"Transfiere archivos pequeños con evidencia de recepción." },
+  { emoji:"👥",  nombre:"Usuarios conectados",      desc:"Visualiza la cantidad y lista de clientes conectados." },
+  { emoji:"🔔",  nombre:"Notificación de conexión", desc:"Mensajes cuando un usuario entra o sale." },
+  { emoji:"🕐",  nombre:"Historial temporal",       desc:"Conserva los últimos mensajes durante la ejecución." },
+  { emoji:"#",   nombre:"Salas o canales",          desc:"Separa los mensajes por sala o grupo." },
+  { emoji:"✏️",  nombre:"Indicador de escritura",   desc:"Aviso cuando un usuario está escribiendo." },
+  { emoji:"🔄",  nombre:"Reconexión básica",        desc:"Intenta reconectar si se pierde la conexión." },
+  { emoji:"🎨",  nombre:"Pizarra colaborativa",     desc:"Espacio compartido para dibujar en tiempo real." }
+];
+ 
+function renderRetos() {
+  document.getElementById("lista-retos").innerHTML = RETOS.map(r => `
+    <div class="reto-item">
+      <span class="reto-check"></span>
+      <div>
+        <div class="reto-nombre">${r.emoji} ${r.nombre}</div>
+        <div class="reto-desc">${r.desc}</div>
+      </div>
+    </div>
+  `).join("");
+}
+renderRetos();
+ 
+// ── CONEXIÓN WEBSOCKET  ──
+function conectar() {
+  const nombre = document.getElementById("input-nombre").value.trim();
+  const sala   = document.getElementById("input-sala").value;
+  if (!nombre) { alert("Escribe tu nombre de usuario"); return; }
+  miNombre = nombre;
+  miSala   = sala;
+  miColor  = colorAleatorio();
+  document.getElementById("login-overlay").style.display = "none";
+  document.getElementById("nombre-usuario-top").textContent = "👤 " + miNombre;
+  iniciarWebSocket();
+}
+ 
+function iniciarWebSocket() {
+  ws = new WebSocket("ws://localhost:3000");
+ 
+  ws.onopen = () => {
+    intentosReconexion = 0;
+    actualizarEstado(true);
+    iniciarTimer();
+    ws.send(JSON.stringify({ tipo: "registro", nombre: miNombre, sala: miSala, color: miColor }));
+    renderSalas({});
+    actualizarInfoSala(miSala);
+  };
+ 
+  ws.onmessage = (evento) => {
+    const datos = JSON.parse(evento.data);
+    if (datos.tipo === "mensaje")     mostrarMensaje(datos);
+    if (datos.tipo === "sistema")     mostrarSistema(datos.texto, datos.hora);
+    if (datos.tipo === "presencia")   actualizarPresencia(datos);
+    if (datos.tipo === "historial")   mostrarHistorial(datos.mensajes);
+    if (datos.tipo === "escribiendo") manejarEscribiendo(datos);
+    if (datos.tipo === "imagen")      mostrarImagen(datos);
+    if (datos.tipo === "archivo")     mostrarArchivo(datos);
+    if (datos.tipo === "pizarra")     recibirTrazoPizarra(datos.trazos);
+  };
+ 
+  ws.onclose = () => { actualizarEstado(false); detenerTimer(); reconectar(); };
+  ws.onerror = (e) => console.error("Error WS:", e);
+}
+ 
+// ── RETO: Reconexión básica  ──
+function reconectar() {
+  if (intentosReconexion >= 5) { mostrarSistema("❌ No se pudo reconectar después de 5 intentos.", ""); return; }
+  intentosReconexion++;
+  const espera = intentosReconexion * 2000;
+  mostrarSistema(`🔄 Reconectando en ${espera/1000}s... (intento ${intentosReconexion}/5)`, "");
+  setTimeout(iniciarWebSocket, espera);
+}
+ 
+// ── ENVÍO DE MENSAJES  ──
+function enviarMensaje() {
+  const input = document.getElementById("input-msg");
+  const texto = input.value.trim();
+  if (!texto || !ws || ws.readyState !== WebSocket.OPEN) return;
+  ws.send(JSON.stringify({ tipo: "mensaje", texto }));
+  input.value = "";
+  detenerEscribiendo();
+}
+ 
+// ── MOSTRAR MENSAJES  ──
+function mostrarMensaje(datos) {
+  const soyYo = datos.nombre === miNombre;
+  const wrap  = document.createElement("div");
+  wrap.className = "msg-wrap" + (soyYo ? " propio" : "");
+  wrap.innerHTML = `
+    <div class="msg-avatar" style="background:${datos.color}22">${avatarDe(datos.nombre)}</div>
+    <div class="msg-content">
+      ${!soyYo ? `<div class="msg-nombre">${datos.nombre}</div>` : ""}
+      <div class="msg-burbuja">${datos.texto}</div>
+      <div class="msg-hora">${datos.hora}${soyYo ? " ✓✓" : ""}</div>
+    </div>
+  `;
+  agregarAlChat(wrap);
+}
+ 
+function mostrarSistema(texto, hora) {
+  const el = document.createElement("div");
+  el.className = "msg-sistema";
+  el.textContent = texto + (hora ? "  " + hora : "");
+  agregarAlChat(el);
+}
+ 
+function agregarAlChat(el) {
+  const cont = document.getElementById("mensajes");
+  cont.appendChild(el);
+  cont.scrollTop = cont.scrollHeight;
+}
+ 
+// ── RETO: Historial temporal  ──
+function mostrarHistorial(mensajes) {
+  if (!mensajes || mensajes.length === 0) return;
+  mostrarSistema(`📜 Cargando ${mensajes.length} mensajes del historial...`, "");
+  mensajes.forEach(m => mostrarMensaje(m));
+}
+ 
+function toggleHistorial() {
+    historialVisible = !historialVisible;
+  const btn  = document.getElementById("btn-historial");
+  const msgs = document.getElementById("mensajes");
+  btn.classList.toggle("activo", historialVisible);
+
+  if (historialVisible) {
+    // Pide al servidor el historial de la sala actual
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ tipo: "pedirHistorial" }));
+      mostrarSistema("📜 Historial solicitado al servidor...", "");
+    }
+  } else {
+    mostrarSistema("📜 Historial ocultado.", "");
+  }
+
+}
+ 
+// ── RETO: Usuarios conectados  + Salas  ──
+function actualizarPresencia(datos) {
+  const usuarios    = datos.usuarios    || [];
+  const conteoSalas = datos.conteoSalas || {};
+  document.getElementById("contador-usuarios").textContent = usuarios.length;
+  document.getElementById("lista-usuarios").innerHTML = usuarios.map(u => `
+    <div class="usuario-item">
+      <div class="avatar-small" style="background:${u.color}22">${avatarDe(u.nombre)}</div>
+      <span style="font-size:.85rem">${u.nombre}${u.nombre === miNombre ? " (Tú)" : ""}</span>
+      <div class="presencia-dot" style="background:var(--success)"></div>
+    </div>
+  `).join("");
+  const enEstaSala = usuarios.filter(u => u.sala === miSala).length;
+  document.getElementById("num-sala").textContent = enEstaSala;
+  renderSalas(conteoSalas);
+}
+ 
+function renderSalas(conteo) {
+  const salas = ["General","Aleatorio","Tecnología","WebSocket","Soporte"];
+  document.getElementById("lista-salas").innerHTML = salas.map(s => `
+    <div class="sala-item${s === miSala ? " activa" : ""}" onclick="cambiarSala('${s}')">
+      <div class="sala-left"><span class="sala-hash">#</span> ${s}</div>
+      ${conteo[s] > 0 ? `<span class="sala-count">${conteo[s]}</span>` : ""}
+    </div>
+  `).join("");
+}
+ 
+function cambiarSala(sala) {
+  if (sala === miSala) return;
+  miSala = sala;
+  document.getElementById("mensajes").innerHTML = "";
+  document.getElementById("nombre-sala-header").textContent = "# " + sala;
+  actualizarInfoSala(sala);
+  ws.send(JSON.stringify({ tipo: "cambiarSala", sala }));
+}
+ 
+function actualizarInfoSala(sala) {
+  document.getElementById("info-sala-nombre").textContent = sala;
+  document.getElementById("info-sala-desc").textContent   = INFO_SALAS[sala] || "";
+}
+ 
+// ── RETO: Indicador de escritura  ──
+function notificarEscribiendo() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  if (!estabaEscribiendo) {
+    estabaEscribiendo = true;
+    ws.send(JSON.stringify({ tipo: "escribiendo", estado: true }));
+    document.getElementById("btn-escribiendo-lbl").textContent = "✏️ Escribiendo: ON";
+    document.getElementById("btn-escribiendo-lbl").classList.add("activo");
+  }
+  clearTimeout(escribiendoTimeout);
+  escribiendoTimeout = setTimeout(detenerEscribiendo, 2000);
+}
+ 
+function detenerEscribiendo() {
+  if (estabaEscribiendo && ws && ws.readyState === WebSocket.OPEN) {
+    estabaEscribiendo = false;
+    ws.send(JSON.stringify({ tipo: "escribiendo", estado: false }));
+    document.getElementById("btn-escribiendo-lbl").textContent = "✏️ Escribiendo: OFF";
+    document.getElementById("btn-escribiendo-lbl").classList.remove("activo");
+  }
+}
+ 
+function manejarEscribiendo(datos) {
+  if (datos.estado) { usuariosEscribiendo[datos.nombre] = true; }
+  else { delete usuariosEscribiendo[datos.nombre]; }
+  const lista = Object.keys(usuariosEscribiendo);
+  const el    = document.getElementById("indicador-escritura");
+  el.textContent = lista.length === 0 ? "" : lista.join(", ") + (lista.length === 1 ? " está escribiendo..." : " están escribiendo...");
+}
+ 
+// ── RETO: Envío de imágenes ──
+function enviarImagen(input) {
+  const archivo = input.files[0];
+  if (!archivo) return;
+  if (archivo.size > 2 * 1024 * 1024) { alert("Imagen muy grande (máx 2MB)"); return; }
+  const reader = new FileReader();
+  reader.onload = () => { ws.send(JSON.stringify({ tipo: "imagen", nombreArchivo: archivo.name, datos: reader.result })); };
+  reader.readAsDataURL(archivo);
+  input.value = "";
+}
+ 
+function mostrarImagen(datos) {
+  const soyYo = datos.nombre === miNombre;
+  const wrap  = document.createElement("div");
+  wrap.className = "msg-wrap" + (soyYo ? " propio" : "");
+  wrap.innerHTML = `
+    <div class="msg-avatar" style="background:${datos.color}22">${avatarDe(datos.nombre)}</div>
+    <div class="msg-content">
+      ${!soyYo ? `<div class="msg-nombre">${datos.nombre}</div>` : ""}
+      <img src="${datos.datos}" class="msg-img" alt="${datos.nombreArchivo}" onclick="window.open(this.src)" title="Clic para ampliar"/>
+      <div class="msg-hora">🖼 ${datos.nombreArchivo}  ${datos.hora}</div>
+    </div>
+  `;
+  agregarAlChat(wrap);
+}
+ 
+// ── RETO: Envío de archivos  ──
+function enviarArchivo(input) {
+  const archivo = input.files[0];
+  if (!archivo) return;
+  if (archivo.size > 5 * 1024 * 1024) { alert("Archivo muy grande (máx 5MB)"); return; }
+  const reader = new FileReader();
+  reader.onload = () => { ws.send(JSON.stringify({ tipo: "archivo", nombreArchivo: archivo.name, datos: reader.result })); };
+  reader.readAsDataURL(archivo);
+  input.value = "";
+}
+ 
+function mostrarArchivo(datos) {
+  const soyYo = datos.nombre === miNombre;
+  const wrap  = document.createElement("div");
+  wrap.className = "msg-wrap" + (soyYo ? " propio" : "");
+  wrap.innerHTML = `
+    <div class="msg-avatar" style="background:${datos.color}22">${avatarDe(datos.nombre)}</div>
+    <div class="msg-content">
+      ${!soyYo ? `<div class="msg-nombre">${datos.nombre}</div>` : ""}
+      <div class="msg-archivo" onclick="descargarArchivo('${datos.datos}','${datos.nombreArchivo}')">
+        📄 ${datos.nombreArchivo} <span style="color:var(--accent)">⬇ Descargar</span>
+      </div>
+      <div class="msg-hora">${datos.hora}</div>
+    </div>
+  `;
+  agregarAlChat(wrap);
+}
+ 
+function descargarArchivo(base64, nombre) {
+  const a = document.createElement("a");
+  a.href = base64; a.download = nombre; a.click();
+}
+ 
+// ── RETO: Pizarra colaborativa  ──
+let dibujando  = false;
+let ctxPizarra = null;
+ 
+function abrirPizarra() {
+  document.getElementById("modal-pizarra").classList.add("show");
+  const canvas = document.getElementById("canvas-pizarra");
+  ctxPizarra   = canvas.getContext("2d");
+  canvas.onmousedown = (e) => { dibujando = true; ctxPizarra.beginPath(); ctxPizarra.moveTo(e.offsetX, e.offsetY); };
+  canvas.onmousemove = (e) => {
+    if (!dibujando) return;
+    const color  = document.getElementById("color-pizarra").value;
+    const grosor = document.getElementById("grosor-pizarra").value;
+    ctxPizarra.strokeStyle = color; ctxPizarra.lineWidth = grosor; ctxPizarra.lineCap = "round";
+    ctxPizarra.lineTo(e.offsetX, e.offsetY); ctxPizarra.stroke();
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ tipo: "pizarra", trazos: { x: e.offsetX, y: e.offsetY, color, grosor, tipo: "linea" } }));
+    }
+  };
+  canvas.onmouseup = () => { dibujando = false; };
+}
+ 
+function cerrarPizarra() { document.getElementById("modal-pizarra").classList.remove("show"); }
+ 
+function limpiarCanvas() {
+  ctxPizarra.clearRect(0, 0, 700, 420);
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ tipo: "pizarra", trazos: { tipo: "limpiar" } }));
+  }
+}
+ 
+function recibirTrazoPizarra(trazos) {
+  if (!ctxPizarra) return;
+  if (trazos.tipo === "limpiar") { ctxPizarra.clearRect(0, 0, 700, 420); return; }
+  ctxPizarra.strokeStyle = trazos.color; ctxPizarra.lineWidth = trazos.grosor; ctxPizarra.lineCap = "round";
+  ctxPizarra.lineTo(trazos.x, trazos.y); ctxPizarra.stroke();
+}
+ 
+// ── TIMER — Comunicación persistente  ──
+function iniciarTimer() {
+  timerSeg = 0;
+  timerInt = setInterval(() => {
+    timerSeg++;
+    const h = String(Math.floor(timerSeg / 3600)).padStart(2, "0");
+    const m = String(Math.floor((timerSeg % 3600) / 60)).padStart(2, "0");
+    const s = String(timerSeg % 60).padStart(2, "0");
+    document.getElementById("timer").textContent = `${h}:${m}:${s}`;
+  }, 1000);
+}
+ 
+function detenerTimer() { clearInterval(timerInt); }
+ 
+function actualizarEstado(conectado) {
+  document.getElementById("dot-estado").className = "dot" + (conectado ? "" : " rojo");
+  document.getElementById("txt-estado").textContent = conectado ? "Conectado" : "Desconectado";
+}
+</script>
+</body>
+</html>
